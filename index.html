@@ -1,202 +1,104 @@
-
-<section id="videoEnhancer">
-  <h2>TELEMAX AI VIDEO ENHANCER</h2>
-
-  <input type="file" id="videoInput" accept="video/*">
-
-  <video id="videoPreview" controls
-    style="width:100%;display:none"></video>
-
-  <br><br>
-
-  <label>Yorqinlik</label>
-  <input type="range" id="brightness"
-    min="50" max="200" value="100">
-
-  <label>Kontrast</label>
-  <input type="range" id="contrast"
-    min="50" max="200" value="115">
-
-  <label>Rang</label>
-  <input type="range" id="saturation"
-    min="0" max="200" value="110">
-
-  <br><br>
-
-  <button id="enhanceBtn">Videoni yaxshilash</button>
-  <button id="downloadBtn">Yuklab olish</button>
-
-  <canvas id="videoCanvas" hidden></canvas>
-</section>
-
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video yaxshilash</title>
 <style>
-#videoEnhancer {
-  background:#101b35;
-  color:white;
-  padding:18px;
-  border-radius:15px;
-  font-family:Arial;
-}
-#videoEnhancer input[type=range] {
-  width:100%;
-  margin:10px 0;
-}
-#videoEnhancer button {
-  background:#1677ff;
-  color:white;
-  border:0;
-  padding:12px;
-  border-radius:9px;
-  margin:5px;
-}
+  body{font-family:sans-serif;max-width:600px;margin:auto;padding:16px;background:#111;color:#eee}
+  canvas,video{width:100%;border-radius:8px;background:#000}
+  label{display:block;margin-top:12px}
+  input[type=range]{width:100%}
+  button{margin-top:14px;padding:12px;width:100%;font-size:16px;border:0;border-radius:8px;background:#2a7;color:#fff}
 </style>
+</head>
+<body>
+<h2>Xira videolarni yaxshilash</h2>
 
+<svg width="0" height="0" style="position:absolute">
+  <filter id="sharp">
+    <feConvolveMatrix id="kernel" order="3"
+      kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/>
+  </filter>
+</svg>
 
-const input = document.getElementById("videoInput");
-const video = document.getElementById("videoPreview");
-const canvas = document.getElementById("videoCanvas");
-const ctx = canvas.getContext("2d");
+<input type="file" id="file" accept="video/*">
+<video id="video" playsinline muted style="display:none"></video>
+<canvas id="canvas"></canvas>
 
-let outputURL = null;
+<label>O'tkirlik: <span id="v1">1.0</span>
+  <input type="range" id="sharp" min="0" max="2" step="0.1" value="1"></label>
+<label>Kontrast: <span id="v2">1.1</span>
+  <input type="range" id="contrast" min="0.8" max="1.5" step="0.05" value="1.1"></label>
+<label>Yorqinlik: <span id="v3">1.0</span>
+  <input type="range" id="bright" min="0.8" max="1.4" step="0.05" value="1"></label>
 
-input.onchange = () => {
-  if (!input.files[0]) return;
+<button id="save">Ishlov berib saqlash</button>
+<a id="download" style="display:none"></a>
 
-  video.src = URL.createObjectURL(input.files[0]);
-  video.style.display = "block";
-  video.load();
-};
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const kernel = document.getElementById('kernel');
+const $ = id => document.getElementById(id);
 
-document.getElementById("enhanceBtn").onclick = async () => {
-  if (!video.src || !video.videoWidth) {
-    alert("Avval videoni yuklang!");
-    return;
-  }
+function setKernel(a){
+  const c = 1 + 4*a;
+  kernel.setAttribute('kernelMatrix', `0 ${-a} 0 ${-a} ${c} ${-a} 0 ${-a} 0`);
+}
 
-  try {
-    video.pause();
-    video.currentTime = 0;
+function draw(){
+  const s = parseFloat($('sharp').value);
+  setKernel(s);
+  $('v1').textContent = s;
+  $('v2').textContent = $('contrast').value;
+  $('v3').textContent = $('bright').value;
+  ctx.filter = `url(#sharp) contrast(${$('contrast').value}) brightness(${$('bright').value})`;
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  if(!video.paused && !video.ended) requestAnimationFrame(draw);
+}
 
-    await new Promise(resolve => {
-      video.onseeked = resolve;
-    });
-
+$('file').onchange = e => {
+  video.src = URL.createObjectURL(e.target.files[0]);
+  video.onloadedmetadata = () => {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-
-    const stream = canvas.captureStream(30);
-
-    const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
-      ? "video/webm;codecs=vp8"
-      : "video/webm";
-
-    const recorder = new MediaRecorder(stream, {mimeType:mime});
-    const chunks = [];
-
-    recorder.ondataavailable = e => {
-      if (e.data.size) chunks.push(e.data);
-    };
-
-    recorder.onstop = () => {
-      if (outputURL) URL.revokeObjectURL(outputURL);
-
-      outputURL = URL.createObjectURL(
-        new Blob(chunks, {type:"video/webm"})
-      );
-
-      alert("Video tayyor!");
-    };
-
-    recorder.start();
-
-    const draw = () => {
-      ctx.filter =
-        `brightness(${document.getElementById("brightness").value}%) ` +
-        `contrast(${document.getElementById("contrast").value}%) ` +
-        `saturate(${document.getElementById("saturation").value}%)`;
-
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      if (!video.paused && !video.ended) {
-        requestAnimationFrame(draw);
-      }
-    };
-
-    video.onended = () => {
-      if (recorder.state === "recording") recorder.stop();
-    };
-
-    await video.play();
-    draw();
-
-  } catch (error) {
-    alert("Xatolik: " + error.message);
-  }
+    video.currentTime = 0;
+    video.onseeked = () => { draw(); video.onseeked = null; };
+  };
 };
 
-document.getElementById("downloadBtn").onclick = () => {
-  if (!outputURL) {
-    alert("Avval videoni yaxshilang!");
-    return;
-  }
+['sharp','contrast','bright'].forEach(id => $(id).oninput = () => {
+  if(video.paused) draw();
+});
 
-  const a = document.createElement("a");
-  a.href = outputURL;
-  a.download = "Telemax-Enhanced.webm";
-  a.click();
-};
-
-
-  chunks = [];
-
-  streamRecorder.ondataavailable = e => {
-    if (e.data.size) chunks.push(e.data);
-  };
-
-  streamRecorder.onstop = () => {
-    if (outputURL) URL.revokeObjectURL(outputURL);
-    outputURL = URL.createObjectURL(
-      new Blob(chunks,{type:"video/webm"})
-    );
-    alert("Video tayyor!");
-  };
-
-  streamRecorder.start();
-
-  function render() {
-    ctx.filter =
-      `brightness(${brightness.value}%) ` +
-      `contrast(${contrast.value}%) ` +
-      `saturate(${saturation.value}%)`;
-
-    ctx.drawImage(video,0,0,canvas.width,canvas.height);
-
-    if (!video.paused && !video.ended) {
-      animationId = requestAnimationFrame(render);
-    } else {
-      streamRecorder.stop();
-    }
-  }
-
+$('save').onclick = async () => {
+  if(!video.src) return alert('Avval video tanlang');
+  video.muted = false;
   video.currentTime = 0;
-  render();
 
-  video.onended = () => {
-    if (streamRecorder.state === "recording") {
-      streamRecorder.stop();
-    }
+  const stream = canvas.captureStream(30);
+  const audio = video.captureStream().getAudioTracks();
+  audio.forEach(t => stream.addTrack(t));
+
+  const rec = new MediaRecorder(stream, {videoBitsPerSecond: 8_000_000});
+  const chunks = [];
+  rec.ondataavailable = e => chunks.push(e.data);
+  rec.onstop = () => {
+    const blob = new Blob(chunks, {type: 'video/webm'});
+    const a = $('download');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'yaxshilangan.webm';
+    a.click();
+    video.muted = true;
   };
-};
 
-document.getElementById("downloadBtn").onclick = () => {
-  if (!outputURL) {
-    alert("Avval videoni yaxshilang!");
-    return;
-  }
-
-  const a = document.createElement("a");
-  a.href = outputURL;
-  a.download = "Telemax-Enhanced.webm";
-  a.click();
+  rec.start();
+  await video.play();
+  draw();
+  video.onended = () => rec.stop();
 };
 </script>
+</body>
+</html>
