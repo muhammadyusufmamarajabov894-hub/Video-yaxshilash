@@ -51,42 +51,101 @@
 }
 </style>
 
-<script>
+
 const input = document.getElementById("videoInput");
 const video = document.getElementById("videoPreview");
 const canvas = document.getElementById("videoCanvas");
 const ctx = canvas.getContext("2d");
 
-let streamRecorder;
-let chunks = [];
 let outputURL = null;
-let animationId = null;
 
 input.onchange = () => {
   if (!input.files[0]) return;
+
   video.src = URL.createObjectURL(input.files[0]);
   video.style.display = "block";
+  video.load();
 };
 
 document.getElementById("enhanceBtn").onclick = async () => {
-  if (!video.src) {
-    alert("Avval video tanlang!");
+  if (!video.src || !video.videoWidth) {
+    alert("Avval videoni yuklang!");
     return;
   }
 
-  await video.play();
+  try {
+    video.pause();
+    video.currentTime = 0;
 
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+    await new Promise(resolve => {
+      video.onseeked = resolve;
+    });
 
-  const stream = canvas.captureStream(30);
-  const mime = MediaRecorder.isTypeSupported(
-    "video/webm;codecs=vp9"
-  ) ? "video/webm;codecs=vp9" : "video/webm";
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
 
-  streamRecorder = new MediaRecorder(stream, {
-    mimeType:mime
-  });
+    const stream = canvas.captureStream(30);
+
+    const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+      ? "video/webm;codecs=vp8"
+      : "video/webm";
+
+    const recorder = new MediaRecorder(stream, {mimeType:mime});
+    const chunks = [];
+
+    recorder.ondataavailable = e => {
+      if (e.data.size) chunks.push(e.data);
+    };
+
+    recorder.onstop = () => {
+      if (outputURL) URL.revokeObjectURL(outputURL);
+
+      outputURL = URL.createObjectURL(
+        new Blob(chunks, {type:"video/webm"})
+      );
+
+      alert("Video tayyor!");
+    };
+
+    recorder.start();
+
+    const draw = () => {
+      ctx.filter =
+        `brightness(${document.getElementById("brightness").value}%) ` +
+        `contrast(${document.getElementById("contrast").value}%) ` +
+        `saturate(${document.getElementById("saturation").value}%)`;
+
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      if (!video.paused && !video.ended) {
+        requestAnimationFrame(draw);
+      }
+    };
+
+    video.onended = () => {
+      if (recorder.state === "recording") recorder.stop();
+    };
+
+    await video.play();
+    draw();
+
+  } catch (error) {
+    alert("Xatolik: " + error.message);
+  }
+};
+
+document.getElementById("downloadBtn").onclick = () => {
+  if (!outputURL) {
+    alert("Avval videoni yaxshilang!");
+    return;
+  }
+
+  const a = document.createElement("a");
+  a.href = outputURL;
+  a.download = "Telemax-Enhanced.webm";
+  a.click();
+};
+
 
   chunks = [];
 
