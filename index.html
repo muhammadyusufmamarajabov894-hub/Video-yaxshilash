@@ -82,7 +82,7 @@ gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 
 const U = n => gl.getUniformLocation(prog, n);
 
-function loop(){
+function render(){
   if(video.readyState >= 2 && canvas.width > 0){
     $('v1').textContent = $('sharp').value;
     $('v2').textContent = $('contrast').value;
@@ -95,9 +95,16 @@ function loop(){
     gl.uniform1f(U('b'), parseFloat($('bright').value));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  requestAnimationFrame(loop);
+}
+
+function loop(){
+  render();
+  if(video.requestVideoFrameCallback) video.requestVideoFrameCallback(loop);
+  else requestAnimationFrame(loop);
 }
 loop();
+
+['sharp','contrast','bright'].forEach(id => $(id).oninput = render);
 
 $('file').onchange = e => {
   const f = e.target.files[0];
@@ -116,30 +123,36 @@ $('save').onclick = async () => {
   if(!video.src) return alert('Avval video tanlang');
   video.pause();
   video.currentTime = 0;
-  await new Promise(r => setTimeout(r, 300));
+  await new Promise(r => setTimeout(r, 400));
 
-  const stream = canvas.captureStream(30);
+  try{ if(navigator.wakeLock) await navigator.wakeLock.request('screen'); }catch(e){}
+
+  const stream = canvas.captureStream();
   try {
     video.muted = false;
     const vs2 = video.captureStream ? video.captureStream() : null;
     if(vs2) vs2.getAudioTracks().forEach(t => stream.addTrack(t));
   } catch(err){}
 
-  const rec = new MediaRecorder(stream, {videoBitsPerSecond: 8000000});
+  const types = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'];
+  const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+
+  const rec = new MediaRecorder(stream, mime ? {mimeType: mime, videoBitsPerSecond: 4000000} : {videoBitsPerSecond: 4000000});
   const chunks = [];
-  rec.ondataavailable = e => chunks.push(e.data);
+  rec.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
   rec.onstop = () => {
-    const blob = new Blob(chunks, {type: 'video/webm'});
+    const blob = new Blob(chunks, {type: mime || 'video/webm'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'yaxshilangan.webm';
+    a.download = 'yaxshilangan.' + ext;
     document.body.appendChild(a);
     a.click();
     a.remove();
     video.muted = true;
   };
   video.onended = () => rec.stop();
-  rec.start();
+  rec.start(1000);
   await video.play();
 };
 </script>
