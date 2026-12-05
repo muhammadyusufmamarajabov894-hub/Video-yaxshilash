@@ -171,3 +171,35 @@ $('save').onclick = async () => {
     a.href = URL.createObjectURL(blob);
     a.download = 'yaxshilangan.' + ext;
     document.body.appendChild(a);
+    a.click();
+    a.remove();
+    video.muted = true;
+    status.textContent = 'Tayyor! Hajmi: ' + (blob.size/1048576).toFixed(1) + ' MB';
+  };
+
+  function finish(){
+    if(stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    video.pause();
+    if(rec.state !== 'inactive') rec.stop();
+  }
+
+  const timer = setInterval(() => {
+    status.textContent = 'Yozilmoqda: ' + video.currentTime.toFixed(1) + ' / ' + video.duration.toFixed(1) + ' s (sahifadan chiqmang)';
+    if(video.duration && video.currentTime >= video.duration - 0.1) finish();
+  }, 250);
+
+  video.onended = finish;
+
+  rec.start(1000);
+  try{
+    await video.play();
+  }catch(err){
+    status.textContent = 'Video o\'ynamadi: ' + err.name;
+    finish();
+  }
+};
+</script>
+</body>
+</html>
