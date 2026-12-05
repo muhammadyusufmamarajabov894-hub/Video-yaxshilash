@@ -6,98 +6,141 @@
 <title>Video yaxshilash</title>
 <style>
   body{font-family:sans-serif;max-width:600px;margin:auto;padding:16px;background:#111;color:#eee}
-  canvas,video{width:100%;border-radius:8px;background:#000}
+  canvas{width:100%;border-radius:8px;background:#000}
   label{display:block;margin-top:12px}
   input[type=range]{width:100%}
   button{margin-top:14px;padding:12px;width:100%;font-size:16px;border:0;border-radius:8px;background:#2a7;color:#fff}
+  #video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 </style>
 </head>
 <body>
 <h2>Xira videolarni yaxshilash</h2>
 
-<svg width="0" height="0" style="position:absolute">
-  <filter id="sharp">
-    <feConvolveMatrix id="kernel" order="3"
-      kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/>
-  </filter>
-</svg>
-
 <input type="file" id="file" accept="video/*">
-<video id="video" playsinline muted style="display:none"></video>
+<video id="video" playsinline muted></video>
 <canvas id="canvas"></canvas>
 
-<label>O'tkirlik: <span id="v1">1.0</span>
-  <input type="range" id="sharp" min="0" max="2" step="0.1" value="1"></label>
+<label>O'tkirlik: <span id="v1">0.6</span>
+  <input type="range" id="sharp" min="0" max="2" step="0.1" value="0.6"></label>
 <label>Kontrast: <span id="v2">1.1</span>
   <input type="range" id="contrast" min="0.8" max="1.5" step="0.05" value="1.1"></label>
 <label>Yorqinlik: <span id="v3">1.0</span>
   <input type="range" id="bright" min="0.8" max="1.4" step="0.05" value="1"></label>
 
+<button id="play">Ko'rish (play/pauza)</button>
 <button id="save">Ishlov berib saqlash</button>
-<a id="download" style="display:none"></a>
 
 <script>
-const video = document.getElementById('video');
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-const kernel = document.getElementById('kernel');
 const $ = id => document.getElementById(id);
+const video = $('video');
+const canvas = $('canvas');
+const gl = canvas.getContext('webgl', {preserveDrawingBuffer: true});
 
-function setKernel(a){
-  const c = 1 + 4*a;
-  kernel.setAttribute('kernelMatrix', `0 ${-a} 0 ${-a} ${c} ${-a} 0 ${-a} 0`);
-}
+const vs = `attribute vec2 p; varying vec2 uv;
+void main(){ uv = p*0.5+0.5; gl_Position = vec4(p,0.0,1.0); }`;
 
-function draw(){
-  const s = parseFloat($('sharp').value);
-  setKernel(s);
-  $('v1').textContent = s;
-  $('v2').textContent = $('contrast').value;
-  $('v3').textContent = $('bright').value;
-  ctx.filter = `url(#sharp) contrast(${$('contrast').value}) brightness(${$('bright').value})`;
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  if(!video.paused && !video.ended) requestAnimationFrame(draw);
+const fs = `precision mediump float;
+uniform sampler2D t; uniform vec2 px; uniform float s, c, b;
+varying vec2 uv;
+void main(){
+  vec3 col = texture2D(t, uv).rgb;
+  vec3 sum = texture2D(t, uv+vec2(px.x,0.0)).rgb
+           + texture2D(t, uv-vec2(px.x,0.0)).rgb
+           + texture2D(t, uv+vec2(0.0,px.y)).rgb
+           + texture2D(t, uv-vec2(0.0,px.y)).rgb;
+  vec3 o = col + s*(4.0*col - sum);
+  o = (o-0.5)*c + 0.5;
+  o *= b;
+  gl_FragColor = vec4(clamp(o,0.0,1.0),1.0);
+}`;
+
+function shader(type, src){
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src); gl.compileShader(sh);
+  return sh;
 }
+const prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, vs));
+gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, fs));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, 'p');
+gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+const tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+
+const U = n => gl.getUniformLocation(prog, n);
+
+function loop(){
+  if(video.readyState >= 2 && canvas.width > 0){
+    $('v1').textContent = $('sharp').value;
+    $('v2').textContent = $('contrast').value;
+    $('v3').textContent = $('bright').value;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.uniform2f(U('px'), 1/canvas.width, 1/canvas.height);
+    gl.uniform1f(U('s'), parseFloat($('sharp').value));
+    gl.uniform1f(U('c'), parseFloat($('contrast').value));
+    gl.uniform1f(U('b'), parseFloat($('bright').value));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  requestAnimationFrame(loop);
+}
+loop();
 
 $('file').onchange = e => {
-  video.src = URL.createObjectURL(e.target.files[0]);
+  const f = e.target.files[0];
+  if(!f) return;
+  video.src = URL.createObjectURL(f);
   video.onloadedmetadata = () => {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    video.currentTime = 0;
-    video.onseeked = () => { draw(); video.onseeked = null; };
+    video.currentTime = 0.1;
   };
 };
 
-['sharp','contrast','bright'].forEach(id => $(id).oninput = () => {
-  if(video.paused) draw();
-});
+$('play').onclick = () => { video.paused ? video.play() : video.pause(); };
 
 $('save').onclick = async () => {
   if(!video.src) return alert('Avval video tanlang');
-  video.muted = false;
+  video.pause();
   video.currentTime = 0;
+  await new Promise(r => setTimeout(r, 300));
 
   const stream = canvas.captureStream(30);
-  const audio = video.captureStream().getAudioTracks();
-  audio.forEach(t => stream.addTrack(t));
+  try {
+    video.muted = false;
+    const vs2 = video.captureStream ? video.captureStream() : null;
+    if(vs2) vs2.getAudioTracks().forEach(t => stream.addTrack(t));
+  } catch(err){}
 
-  const rec = new MediaRecorder(stream, {videoBitsPerSecond: 8_000_000});
+  const rec = new MediaRecorder(stream, {videoBitsPerSecond: 8000000});
   const chunks = [];
   rec.ondataavailable = e => chunks.push(e.data);
   rec.onstop = () => {
     const blob = new Blob(chunks, {type: 'video/webm'});
-    const a = $('download');
+    const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'yaxshilangan.webm';
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     video.muted = true;
   };
-
+  video.onended = () => rec.stop();
   rec.start();
   await video.play();
-  draw();
-  video.onended = () => rec.stop();
 };
 </script>
 </body>
